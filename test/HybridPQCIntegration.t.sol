@@ -26,7 +26,7 @@ contract HybridPQCIntegrationTest is Test {
     HempOffGridDAO dao;
     MLDSA65Verifier verifier;
 
-    address constant OBS   = 0xa473BdD164F992717Bdbd5F7e10F168C7Ad5D7B0;
+    address constant OBS   = 0x57f77AeD5605Be539C055A56fB267D38d794Ec4A;
     address constant DAI_A = 0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1;
     address constant ADMIN = 0xaF570ce3b32D765b1236635B0f541a7487A1fB8e;
     address constant CURVE = address(0xC0FFEE);
@@ -121,7 +121,7 @@ contract HybridPQCIntegrationTest is Test {
         vm.warp(block.timestamp + 15 days);
         dao.finalizeProposal(id);
 
-        vm.store(DAI_A, keccak256(abi.encode(CURVE, uint256(0))), bytes32(uint256(5_000_000_000e18)));
+        vm.mockCall(OBS, abi.encodeWithSignature("totalDaiCollected()"), abi.encode(uint256(5_000_000_000e18)));
         dao.latchBondingCurveUnlock();
 
         pid = dao.projectCount();
@@ -184,11 +184,12 @@ contract HybridPQCIntegrationTest is Test {
         dao.authorizeMilestoneAndRelease(pid, ev, abi.encodePacked(r, s, v), pqc);
     }
 
-    /// @notice The DAO must refuse to become immutable while PQC is only anchored.
+    /// @notice The DAO must refuse to become immutable while PQC is only anchored / verifier unusable.
     function test_CannotSealTheDaoWithoutAPqcVerifier() public {
         vm.startPrank(ADMIN);
+        // address(0) defaults to hardcoded PQC_VERIFIER; in test env it has no code.
         dao.setupRoomieRobotAndLock(robotSigner, mcuPk, address(0), CURVE);
-        vm.expectRevert(HempOffGridDAO.PqcVerifierRequired.selector);
+        vm.expectRevert(HempOffGridDAO.VerifierHasNoCode.selector);
         dao.revokeAndFinalize();
 
         dao.setupRoomieRobotAndLock(robotSigner, mcuPk, address(verifier), CURVE);

@@ -36,7 +36,7 @@ contract RejectAllPQC is IPQCVerifier {
 contract HempOffGridDAOTest is Test {
     HempOffGridDAO dao;
 
-    address constant OBS   = 0xa473BdD164F992717Bdbd5F7e10F168C7Ad5D7B0;
+    address constant OBS   = 0x57f77AeD5605Be539C055A56fB267D38d794Ec4A;
     address constant DAI_A = 0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1;
     address constant ADMIN = 0xaF570ce3b32D765b1236635B0f541a7487A1fB8e;
 
@@ -69,7 +69,7 @@ contract HempOffGridDAOTest is Test {
     //////////////////////////////////////////////////////////////*/
 
     function test_ObsTokenAddressIsCorrect() public view {
-        assertEq(dao.OBS_TOKEN(), 0xa473BdD164F992717Bdbd5F7e10F168C7Ad5D7B0);
+        assertEq(dao.OBS_TOKEN(), 0x57f77AeD5605Be539C055A56fB267D38d794Ec4A);
     }
 
     function test_AdminWalletIsCorrect() public view {
@@ -702,7 +702,7 @@ contract HempOffGridDAOTest is Test {
 
     function _mintObs(address to, uint256 a) internal { MockERC20(OBS).mint(to, a); }
     function _setReserve(uint256 a) internal {
-        vm.store(DAI_A, keccak256(abi.encode(CURVE, uint256(0))), bytes32(a));
+        vm.mockCall(OBS, abi.encodeWithSignature("totalDaiCollected()"), abi.encode(a));
     }
 
     function _bootstrapMembers() internal {

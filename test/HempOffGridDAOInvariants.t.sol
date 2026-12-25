@@ -29,7 +29,7 @@ contract AlwaysOkPQC {
 
 contract Handler is Test {
     HempOffGridDAO public dao;
-    address constant OBS = 0xa473BdD164F992717Bdbd5F7e10F168C7Ad5D7B0;
+    address constant OBS = 0x57f77AeD5605Be539C055A56fB267D38d794Ec4A;
     uint256 constant ROBOT_PK = 0xB0B;
 
     address[4] public actors;
@@ -122,7 +122,7 @@ contract HempOffGridDAOInvariantTest is Test {
     HempOffGridDAO dao;
     Handler handler;
 
-    address constant OBS   = 0xa473BdD164F992717Bdbd5F7e10F168C7Ad5D7B0;
+    address constant OBS   = 0x57f77AeD5605Be539C055A56fB267D38d794Ec4A;
     address constant DAI_A = 0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1;
     address constant ADMIN = 0xaF570ce3b32D765b1236635B0f541a7487A1fB8e;
     address constant CURVE = address(0xC0FFEE);
@@ -145,7 +145,7 @@ contract HempOffGridDAOInvariantTest is Test {
         vm.stopPrank();
 
         // Reserve past 5B so releases are reachable during fuzzing.
-        vm.store(DAI_A, keccak256(abi.encode(CURVE, uint256(0))), bytes32(uint256(5_000_000_000e18)));
+        vm.mockCall(OBS, abi.encodeWithSignature("totalDaiCollected()"), abi.encode(uint256(5_000_000_000e18)));
         dao.latchBondingCurveUnlock();
 
         handler = new Handler(dao, actors);

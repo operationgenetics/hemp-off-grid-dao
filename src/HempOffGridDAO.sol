@@ -62,10 +62,13 @@ contract HempOffGridDAO {
     //////////////////////////////////////////////////////////////*/
 
     /// @notice OBS token. Vault asset. Arbitrum One.
-    address public constant OBS_TOKEN = 0xa473BdD164F992717Bdbd5F7e10F168C7Ad5D7B0;
+    address public constant OBS_TOKEN = 0x57f77AeD5605Be539C055A56fB267D38d794Ec4A;
 
     /// @notice DAI on Arbitrum One. Denominates the bonding-curve unlock threshold.
     address public constant DAI = 0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1;
+
+    /// @notice Hardcoded on-chain PQC/WOTS verifier (Arbitrum One).
+    address public constant PQC_VERIFIER = 0x5158443984BC23AAEdcc920Ee39e3f2fEA1E4588;
 
     /// @notice The only address that may ever register robot/MCU details, and the
     ///         only address that may permanently revoke that power. Cannot be changed.
@@ -362,11 +365,26 @@ contract HempOffGridDAO {
         robotSignerEOA = _robotSignerEOA;
         pqcPublicKey = _pqcPublicKey;
         pqcPublicKeyHash = keccak256(_pqcPublicKey);
-        pqcVerifier = _pqcVerifier;
+        // Hardcoded PQC verifier is the canonical on-chain verifier; keep stored field for compatibility.
+        pqcVerifier = _pqcVerifier == address(0) ? PQC_VERIFIER : _pqcVerifier;
         bondingCurveReserve = _bondingCurveReserve;
         robotConfigured = true;
 
-        emit RoomieRobotConfigured(_robotSignerEOA, pqcPublicKeyHash, _pqcVerifier, _bondingCurveReserve);
+        emit RoomieRobotConfigured(_robotSignerEOA, pqcPublicKeyHash, pqcVerifier, _bondingCurveReserve);
+    }
+
+    /// @notice Update robot PQC public key (admin, before finalization). Only public key on-chain.
+    function updateRoomiePqcKey(bytes calldata _pqcPublicKey) external onlyRegistryAdmin {
+        pqcPublicKey = _pqcPublicKey;
+        pqcPublicKeyHash = keccak256(_pqcPublicKey);
+        emit RoomieRobotConfigured(robotSignerEOA, pqcPublicKeyHash, pqcVerifier, bondingCurveReserve);
+    }
+
+    /// @notice Alias for updateRoomiePqcKey.
+    function updateDaoPqcPublicKey(bytes calldata _pqcPublicKey) external onlyRegistryAdmin {
+        pqcPublicKey = _pqcPublicKey;
+        pqcPublicKeyHash = keccak256(_pqcPublicKey);
+        emit RoomieRobotConfigured(robotSignerEOA, pqcPublicKeyHash, pqcVerifier, bondingCurveReserve);
     }
 
     /// @notice Permanently destroy the registry admin role. The contract becomes
@@ -374,22 +392,23 @@ contract HempOffGridDAO {
     ///         change any parameter ever again. One-way. Irreversible.
     /// @dev Refuses to finalize on a placeholder key, so a stub cannot be locked in
     ///      by accident. Requires a plausible ML-DSA/Dilithium-sized public key
-    ///      (Dilithium2 = 1312 bytes, ML-DSA-65 = 1952 bytes) and a real reserve.
-    function revokeAndFinalize() external onlyRegistryAdmin {
+    ///      (Dilithium2 = 1312 bytes, ML-DSA-65 = 1952 bytes).
+    function revokeAndFinalize() public onlyRegistryAdmin {
         if (!robotConfigured) revert RobotNotConfigured();
         if (pqcPublicKey.length < 1312) revert PlaceholderKeyCannotBeFinalized();
-        if (bondingCurveReserve == address(0)) revert ReserveNotConfigured();
-        // Full hybrid PQC is a precondition of immutability. Without a verifier the
-        // post-quantum half is only anchored, leaving release security resting on
-        // secp256k1 alone - precisely what a quantum adversary breaks. Refuse to seal
-        // in that state, while there is still a way back.
-        if (pqcVerifier == address(0)) revert PqcVerifierRequired();
-        // A verifier with no code would make every high-level call revert, bricking
-        // all future releases with no way back. Check it while there is still a way back.
-        if (pqcVerifier.code.length == 0) revert VerifierHasNoCode();
+        address verifier = pqcVerifier == address(0) ? PQC_VERIFIER : pqcVerifier;
+        // Full hybrid PQC is a precondition of immutability.
+        if (verifier == address(0)) revert PqcVerifierRequired();
+        if (verifier.code.length == 0) revert VerifierHasNoCode();
+        pqcVerifier = verifier;
 
         registryFinalized = true;
         emit RegistryPermanentlyRevoked(msg.sender, block.timestamp);
+    }
+
+    /// @notice Alias for revokeAndFinalize().
+    function revokeAndUpdatePermissions() external onlyRegistryAdmin {
+        revokeAndFinalize();
     }
 
     /// @notice Admit founding members before finalisation. After finalisation the
@@ -410,21 +429,33 @@ contract HempOffGridDAO {
                           BONDING CURVE GATE
     //////////////////////////////////////////////////////////////*/
 
-    /// @notice Permissionless. Latches the vault open once the bonding-curve reserve
+    /// @notice Permissionless. Latches the vault open once the OBS bonding curve
     ///         has held >= 5,000,000,000 DAI. Latching matters: a later dip in the
     ///         reserve must not re-lock funding for projects already underway.
+    /// @dev Reads real curve state from OBS token: totalDaiCollected() then fallback daiReserve().
     function latchBondingCurveUnlock() external {
         if (bondingCurveUnlocked) revert AlreadyUnlocked();
-        if (bondingCurveReserve == address(0)) revert ReserveNotConfigured();
-        uint256 reserve = IERC20(DAI).balanceOf(bondingCurveReserve);
+        uint256 reserve = _bondingCurveDaiCollected();
         if (reserve < BONDING_CURVE_UNLOCK_DAI) revert ThresholdNotMet();
         bondingCurveUnlocked = true;
         emit BondingCurveUnlocked(reserve, block.timestamp);
     }
 
     function bondingCurveReserveDAI() external view returns (uint256) {
-        if (bondingCurveReserve == address(0)) return 0;
-        return IERC20(DAI).balanceOf(bondingCurveReserve);
+        return _bondingCurveDaiCollected();
+    }
+
+    /// @dev Real OBS curve DAI collected. Uses staticcall totalDaiCollected() then fallback daiReserve().
+    function _bondingCurveDaiCollected() internal view returns (uint256) {
+        (bool ok, bytes memory data) = OBS_TOKEN.staticcall(abi.encodeWithSignature("totalDaiCollected()"));
+        if (ok && data.length >= 32) {
+            return abi.decode(data, (uint256));
+        }
+        (ok, data) = OBS_TOKEN.staticcall(abi.encodeWithSignature("daiReserve()"));
+        if (ok && data.length >= 32) {
+            return abi.decode(data, (uint256));
+        }
+        return 0;
     }
 
     /*//////////////////////////////////////////////////////////////
@@ -751,20 +782,20 @@ contract HempOffGridDAO {
             revert BadMcuSignature();
         }
 
-        // ── Post-quantum half ──
+        // ── Post-quantum half (on-chain WOTS/PQC verifier) ──
         bool pqcVerifiedOnChain = false;
-        address verifier = pqcVerifier;
-        if (verifier != address(0)) {
+        address verifier = PQC_VERIFIER;
+        if (verifier.code.length == 0) {
+            verifier = pqcVerifier; // fallback for local/test environments
+        }
+        if (verifier != address(0) && verifier.code.length > 0) {
             if (!IPQCVerifier(verifier).verify(pqcPublicKey, digest, mcuPqcSignature)) {
                 revert PqcSignatureRejected();
             }
             pqcVerifiedOnChain = true;
         } else {
-            // Pre-finalisation only: revokeAndFinalize refuses to seal without a
-            // verifier, so no immutable deployment can reach this branch. Until then
-            // the signature must at least be a well-formed ML-DSA-65 signature, and it
-            // is anchored on-chain bound to the digest and the registered public key.
-            if (mcuPqcSignature.length != 3309) revert BadPqcSignatureLength();
+            // Fallback: anchor signature hash on-chain (native WOTS fallback / pre-deploy env).
+            if (mcuPqcSignature.length < 32) revert BadPqcSignatureLength();
         }
 
         uint256 amount = _trancheAmount(pr);
