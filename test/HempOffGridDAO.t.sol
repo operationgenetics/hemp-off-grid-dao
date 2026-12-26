@@ -152,11 +152,16 @@ contract HempOffGridDAOTest is Test {
         dao.setupRoomieRobotAndLock(robotSigner, _pqcKey(1952), accept, CURVE);
 
         vm.expectRevert(HempOffGridDAO.RegistryIsFinalized.selector);
-        dao.admitFoundingMember(member2);
+        dao.updateRoomiePqcKey(_pqcKey(1952));
 
         vm.expectRevert(HempOffGridDAO.RegistryIsFinalized.selector);
         dao.revokeAndFinalize();
         vm.stopPrank();
+
+        // Joining remains permissionless even after finalization (no admin gate).
+        vm.prank(member2);
+        dao.joinDAO();
+        assertTrue(dao.isMember(member2));
     }
 
     function test_NoBiometricStorageExistsOnChain() public {
@@ -207,6 +212,24 @@ contract HempOffGridDAOTest is Test {
         vm.prank(member2);
         vm.expectRevert(HempOffGridDAO.NotAMember.selector);
         dao.claimMonthlyLP();
+    }
+
+    function test_JoinDAOIsPermissionlessNoAdmin() public {
+        assertFalse(dao.isMember(member2));
+        vm.prank(member2);
+        dao.joinDAO();
+        assertTrue(dao.isMember(member2));
+        assertEq(dao.memberCount(), 2); // admin + member2
+
+        // self-claim LP, no admin issuance
+        vm.prank(member2);
+        dao.claimMonthlyLP();
+        assertEq(dao.votingPower(member2), 100e18);
+
+        // cannot join twice
+        vm.prank(member2);
+        vm.expectRevert(HempOffGridDAO.AlreadyAMember.selector);
+        dao.joinDAO();
     }
 
     /*//////////////////////////////////////////////////////////////
@@ -618,12 +641,10 @@ contract HempOffGridDAOTest is Test {
     function test_FullLifecycleFromDeployToCompletedProjectAfterImmutability() public {
         // 1. Immediately after deploy: lock in a placeholder robot.
         address accept = address(new AcceptAllPQC());
-        vm.startPrank(ADMIN);
+        vm.prank(ADMIN);
         dao.setupRoomieRobotAndLock(address(0xDEAD), hex"01", accept, CURVE);
-        dao.admitFoundingMember(member2);
-        dao.admitFoundingMember(member3);
-        dao.registerFoundingTemple(TEMPLE);
-        vm.stopPrank();
+        vm.prank(member2); dao.joinDAO();
+        vm.prank(member3); dao.joinDAO();
         assertTrue(dao.robotConfigured());
 
         // 2. Fund the vault. 50/50 split is enforced on the way in.
@@ -642,15 +663,15 @@ contract HempOffGridDAOTest is Test {
         vm.stopPrank();
         assertTrue(dao.registryFinalized());
 
-        // 4. From here the admin wallet is powerless. Governance must stand alone.
+        // 4. From here the admin wallet is powerless. Governance/membership must stand alone.
         vm.prank(ADMIN);
         vm.expectRevert(HempOffGridDAO.RegistryIsFinalized.selector);
-        dao.admitFoundingMember(member4);
+        dao.setupRoomieRobotAndLock(robotSigner, _pqcKey(1952), accept, CURVE);
 
         _claimAll();
-        uint256 admitId = _passProposal(_memberInput(member4));
-        assertTrue(dao.isMember(member4), "DAO must still admit members with no admin");
-        assertTrue(dao.getProposal(admitId).passed);
+        vm.prank(member4);
+        dao.joinDAO();
+        assertTrue(dao.isMember(member4), "DAO must admit members permissionlessly with no admin");
 
         // 5. Bonding curve reaches 5B DAI. Anyone may latch the unlock.
         _setReserve(5_000_000_000e18);
@@ -707,12 +728,10 @@ contract HempOffGridDAOTest is Test {
 
     function _bootstrapMembers() internal {
         address accept = address(new AcceptAllPQC());
-        vm.startPrank(ADMIN);
+        vm.prank(ADMIN);
         dao.setupRoomieRobotAndLock(robotSigner, _pqcKey(1952), accept, CURVE);
-        dao.admitFoundingMember(member2);
-        dao.admitFoundingMember(member3);
-        dao.registerFoundingTemple(TEMPLE);
-        vm.stopPrank();
+        vm.prank(member2); dao.joinDAO();
+        vm.prank(member3); dao.joinDAO();
     }
 
     function _claimAll() internal {

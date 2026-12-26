@@ -141,8 +141,8 @@ contract HempOffGridDAOInvariantTest is Test {
         address accept = address(new AlwaysOkPQC());
         vm.startPrank(ADMIN);
         dao.setupRoomieRobotAndLock(vm.addr(0xB0B), new bytes(1952), accept, CURVE);
-        for (uint256 i = 1; i < 4; i++) dao.admitFoundingMember(actors[i]);
         vm.stopPrank();
+        for (uint256 i = 1; i < 4; i++) { vm.prank(actors[i]); dao.joinDAO(); }
 
         // Reserve past 5B so releases are reachable during fuzzing.
         vm.mockCall(OBS, abi.encodeWithSignature("totalDaiCollected()"), abi.encode(uint256(5_000_000_000e18)));

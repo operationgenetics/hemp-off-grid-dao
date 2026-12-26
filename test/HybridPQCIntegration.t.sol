@@ -86,11 +86,10 @@ contract HybridPQCIntegrationTest is Test {
     function _openProjectAndUnlock() internal returns (uint256 pid) {
         _sealVerifier();
 
-        vm.startPrank(ADMIN);
+        vm.prank(ADMIN);
         dao.setupRoomieRobotAndLock(robotSigner, mcuPk, address(verifier), CURVE);
-        dao.admitFoundingMember(member2);
-        dao.admitFoundingMember(member3);
-        vm.stopPrank();
+        vm.prank(member2); dao.joinDAO();
+        vm.prank(member3); dao.joinDAO();
 
         MockOBS(OBS).mint(ADMIN, 1_000_000e18);
         vm.startPrank(ADMIN);

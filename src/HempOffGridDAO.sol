@@ -411,18 +411,9 @@ contract HempOffGridDAO {
         revokeAndFinalize();
     }
 
-    /// @notice Admit founding members before finalisation. After finalisation the
-    ///         only route to membership is an AdmitMember proposal passed by vote.
-    function admitFoundingMember(address member) external onlyRegistryAdmin {
-        if (member == address(0)) revert ZeroAddress();
-        _admit(member);
-    }
-
-    /// @notice Register a founding 501(c)(7) Hindu temple vertical-grow beneficiary
-    ///         before finalisation. Afterwards, only by RegisterTemple proposal.
-    function registerFoundingTemple(address temple) external onlyRegistryAdmin {
-        if (temple == address(0)) revert ZeroAddress();
-        _registerTemple(temple);
+    /// @notice Permissionless self-serve join. No admin gate.
+    function joinDAO() external {
+        _admit(msg.sender);
     }
 
     /*//////////////////////////////////////////////////////////////
